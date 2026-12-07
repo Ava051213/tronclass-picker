@@ -71,13 +71,16 @@ def _browser(cfg: Config, config_path: Path, wait=None) -> int:
             page.goto(cfg.base_url, wait_until="domcontentloaded", timeout=60000)
             time.sleep(2)
 
-            if _logged_in(page.url):
-                print("检测到已经是登录状态，直接导出 Cookie。")
-            elif wait is not None:
+            if wait is not None:
+                # GUI 场景统一用接口探测登录态：持久化 profile 里残留的过期
+                # Cookie 可能让页面短暂停在 lms 域，看 URL 会误判成「已登录」，
+                # 跳过重新认证后导出的是失效会话。探测 /api/user/profile 才靠谱。
                 if not wait(page):
                     print("等待登录超时，已放弃。")
                     return NO_AUTH
                 print("登录成功，正在导出 Cookie。")
+            elif _probe_once(page):
+                print("检测到已经是登录状态，直接导出 Cookie。")
             else:
                 print("请在浏览器窗口完成统一身份认证登录。")
                 input(">>> 登录完成后，回到本窗口按回车继续…")
@@ -123,10 +126,12 @@ def _open_browser(pw, cfg: Config):
     raise _NoBrowserError("\n".join(errors))
 
 
-def _logged_in(url: str) -> bool:
-    """跳到了统一认证或登录页就说明还没登录。"""
-    lowered = url.lower()
-    return not any(k in lowered for k in ("authserver", "/login", "/cas/", "passport"))
+def _probe_once(page) -> bool:
+    """探一次页面会话是否真的可用：/api/user/profile 返回 JSON 才算数。"""
+    try:
+        return bool(page.evaluate(_PROBE_JS))
+    except Exception:  # 页面正在跳转 / 上下文销毁
+        return False
 
 
 def wait_for_login(page, timeout: int = 300) -> bool:
@@ -137,11 +142,8 @@ def wait_for_login(page, timeout: int = 300) -> bool:
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            if page.evaluate(_PROBE_JS):
-                return True
-        except Exception:  # 页面正在跳转 / 上下文销毁
-            pass
+        if _probe_once(page):
+            return True
         time.sleep(1.2)
     return False
 

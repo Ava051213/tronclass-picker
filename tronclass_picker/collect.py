@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 from .api import Api
+from .client import AuthExpired
 
 log = logging.getLogger("collect")
 
@@ -78,6 +79,10 @@ def scan(
     for index, course in enumerate(courses, start=1):
         try:
             attachments = list(api.attachments(course["id"]))
+        except AuthExpired:
+            # 掉登录是全局会话问题，不能当「这门课读不到」吞掉——
+            # 否则扫完 0 文件还报成功，用户以为没新课，实际早该重新登录。
+            raise
         except Exception as exc:
             log.warning("%s 读取失败：%s", course["name"], exc)
             attachments = []

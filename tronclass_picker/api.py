@@ -14,7 +14,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
-from .client import ApiError, HttpClient, TronClassError
+from .client import ApiError, AuthExpired, HttpClient, TronClassError
 
 log = logging.getLogger("api")
 
@@ -193,6 +193,8 @@ class Api:
             data = self.http.get_json(
                 f"/api/course/{course_id}/coursewares", {"conditions": cond}
             )
+        except AuthExpired:
+            raise  # 掉登录不能吞成「没课件」
         except TronClassError as exc:
             log.debug("coursewares 回退失败：%s", exc)
             return []
@@ -317,6 +319,8 @@ class Api:
         """
         try:
             data = self.http.get_json("/api/todos")
+        except AuthExpired:
+            raise  # 掉登录永远不能被当成「零待办」，与 strict 无关
         except TronClassError as exc:
             if strict:
                 raise
@@ -381,6 +385,8 @@ class Api:
                 n = self._to_notice(item, "平台公告", "")
                 if n:
                     out.append(n)
+        except AuthExpired:
+            raise  # 掉登录是全局问题，不能吞成「没公告」
         except TronClassError as exc:
             log.debug("平台公告读取失败：%s", exc)
 
